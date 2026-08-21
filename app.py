@@ -1,0 +1,877 @@
+import streamlit as st
+from ultralytics import YOLO
+from PIL import Image
+from pathlib import Path
+
+
+# ============================================================
+# PAGE CONFIGURATION
+# ============================================================
+
+st.set_page_config(
+    page_title="RoadGuard-AI",
+    page_icon="🛣️",
+    layout="wide"
+)
+
+
+# ============================================================
+# CUSTOM CSS
+# ============================================================
+
+st.markdown(
+    """
+    <style>
+
+    .main-title {
+        font-size: 42px;
+        font-weight: 800;
+        text-align: center;
+        margin-bottom: 5px;
+    }
+
+    .main-subtitle {
+        text-align: center;
+        font-size: 18px;
+        color: #94a3b8;
+        margin-bottom: 35px;
+    }
+
+    .login-title {
+        text-align: center;
+        font-size: 38px;
+        font-weight: 800;
+        margin-top: 50px;
+    }
+
+    .login-subtitle {
+        text-align: center;
+        color: #94a3b8;
+        margin-bottom: 30px;
+    }
+
+    .footer {
+        text-align: center;
+        color: #64748b;
+        margin-top: 45px;
+        padding: 20px;
+    }
+
+    </style>
+    """,
+    unsafe_allow_html=True
+)
+
+
+# ============================================================
+# MODEL PATH
+# ============================================================
+
+BASE_DIR = Path(__file__).resolve().parent
+
+MODEL_PATH = (
+    BASE_DIR
+    / "runs"
+    / "detect"
+    / "roadguard_final"
+    / "weights"
+    / "best.pt"
+)
+
+
+# ============================================================
+# LOAD MODEL
+# ============================================================
+
+@st.cache_resource
+def load_model():
+
+    if not MODEL_PATH.exists():
+        return None
+
+    return YOLO(str(MODEL_PATH))
+
+
+model = load_model()
+
+
+# ============================================================
+# SESSION STATE
+# ============================================================
+
+if "logged_in" not in st.session_state:
+    st.session_state.logged_in = False
+
+if "username" not in st.session_state:
+    st.session_state.username = ""
+
+if "role" not in st.session_state:
+    st.session_state.role = ""
+
+if "pothole_count" not in st.session_state:
+    st.session_state.pothole_count = 0
+
+if "total_detections" not in st.session_state:
+    st.session_state.total_detections = 0
+
+if "images_checked" not in st.session_state:
+    st.session_state.images_checked = 0
+
+
+# ============================================================
+# LOGIN PAGE
+# ============================================================
+
+if not st.session_state.logged_in:
+
+    st.markdown(
+        '<div class="login-title">🛣️ RoadGuard-AI</div>',
+        unsafe_allow_html=True
+    )
+
+    st.markdown(
+        '<div class="login-subtitle">'
+        'AI-Powered Road Safety & Pothole Detection'
+        '</div>',
+        unsafe_allow_html=True
+    )
+
+    left, center, right = st.columns([1, 2, 1])
+
+    with center:
+
+        st.info("🔐 Sign in to RoadGuard-AI")
+
+        username = st.text_input(
+            "Username or Email",
+            placeholder="Enter username"
+        )
+
+        password = st.text_input(
+            "Password",
+            type="password",
+            placeholder="Enter password"
+        )
+
+        login_clicked = st.button(
+            "🚀 Login",
+            use_container_width=True
+        )
+
+        if login_clicked:
+
+            # ADMIN LOGIN
+            if username == "admin" and password == "admin123":
+
+                st.session_state.logged_in = True
+                st.session_state.username = username
+                st.session_state.role = "admin"
+
+                st.rerun()
+
+            # NORMAL USER LOGIN
+            elif username == "user" and password == "1234":
+
+                st.session_state.logged_in = True
+                st.session_state.username = username
+                st.session_state.role = "user"
+
+                st.rerun()
+
+            else:
+
+                st.error(
+                    "❌ Invalid username or password."
+                )
+
+    st.markdown(
+        '<div class="footer">'
+        'RoadGuard-AI • AI-Powered Road Safety<br>'
+        'Built and developed by <strong>Vamshi</strong>'
+        '</div>',
+        unsafe_allow_html=True
+    )
+
+    st.stop()
+
+
+# ============================================================
+# SIDEBAR
+# ============================================================
+
+with st.sidebar:
+
+    st.markdown("## 🛣️ RoadGuard-AI")
+
+    st.caption("AI-Powered Road Safety")
+
+    st.divider()
+
+    st.markdown("### 🧭 Navigation")
+
+    navigation = [
+        "🏠 Dashboard",
+        "🔎 Pothole Detection"
+    ]
+
+    if st.session_state.role == "admin":
+        navigation.append("👨‍💼 Admin Dashboard")
+
+    navigation.append("ℹ️ About")
+
+    page = st.radio(
+        "Navigation",
+        navigation,
+        label_visibility="collapsed"
+    )
+
+    st.divider()
+
+    if st.session_state.role == "admin":
+
+        st.success(
+            "👨‍💼 Administrator"
+        )
+
+    else:
+
+        st.info(
+            "👤 Normal User"
+        )
+
+    st.write(
+        f"**{st.session_state.username}**"
+    )
+
+    if st.button(
+        "🚪 Logout",
+        use_container_width=True
+    ):
+
+        st.session_state.logged_in = False
+        st.session_state.username = ""
+        st.session_state.role = ""
+
+        st.rerun()
+
+
+# ============================================================
+# DASHBOARD
+# ============================================================
+
+if page == "🏠 Dashboard":
+
+    st.markdown(
+        '<div class="main-title">🛣️ RoadGuard-AI</div>',
+        unsafe_allow_html=True
+    )
+
+    st.markdown(
+        '<div class="main-subtitle">'
+        'Intelligent road inspection using AI and computer vision'
+        '</div>',
+        unsafe_allow_html=True
+    )
+
+    st.divider()
+
+    # MODEL STATUS
+
+    if model is not None:
+
+        model_status = "🟢 Ready"
+
+    else:
+
+        model_status = "🔴 Not Found"
+
+    c1, c2, c3, c4 = st.columns(4)
+
+    with c1:
+        st.metric(
+            "🚧 Detection",
+            "Pothole"
+        )
+
+    with c2:
+        st.metric(
+            "🤖 Model",
+            "YOLO"
+        )
+
+    with c3:
+        st.metric(
+            "📷 Input",
+            "Road Image"
+        )
+
+    with c4:
+        st.metric(
+            "⚙️ Model Status",
+            model_status
+        )
+
+    st.divider()
+
+    st.subheader("🚀 How RoadGuard-AI Works")
+
+    a, b, c = st.columns(3)
+
+    with a:
+
+        st.success(
+            """
+            ### 📷 1. Upload
+
+            Upload a road image from a camera,
+            mobile phone, or inspection system.
+            """
+        )
+
+    with b:
+
+        st.info(
+            """
+            ### 🤖 2. Analyze
+
+            The trained YOLO model analyzes
+            the road image automatically.
+            """
+        )
+
+    with c:
+
+        st.warning(
+            """
+            ### 🚧 3. Detect
+
+            Potholes are identified with
+            bounding boxes and confidence scores.
+            """
+        )
+
+    st.divider()
+
+    st.info(
+        "💡 Select **🔎 Pothole Detection** from the sidebar "
+        "to analyze a road image."
+    )
+
+
+# ============================================================
+# POTHOLE DETECTION
+# ============================================================
+
+elif page == "🔎 Pothole Detection":
+
+    st.title("🔎 Pothole Detection")
+
+    st.write(
+        "Upload a road image and let RoadGuard-AI "
+        "analyze it using the trained YOLO model."
+    )
+
+    st.divider()
+
+    # MODEL CHECK
+
+    if model is None:
+
+        st.error(
+            "❌ Trained YOLO model was not found."
+        )
+
+        st.write("Expected location:")
+
+        st.code(
+            str(MODEL_PATH)
+        )
+
+        st.stop()
+
+    # UPLOAD
+
+    uploaded_file = st.file_uploader(
+        "📷 Upload a road image",
+        type=["jpg", "jpeg", "png"]
+    )
+
+    if uploaded_file is not None:
+
+        try:
+
+            # OPEN IMAGE
+
+            image = Image.open(
+                uploaded_file
+            ).convert("RGB")
+
+            st.subheader(
+                "📷 Uploaded Road Image"
+            )
+
+            st.image(
+                image,
+                caption="Original Road Image",
+                width=700
+            )
+
+            st.divider()
+
+            # DETECT BUTTON
+
+            detect_clicked = st.button(
+                "🔍 Detect Potholes",
+                use_container_width=True
+            )
+
+            if detect_clicked:
+
+                with st.spinner(
+                    "🤖 AI is analyzing the road..."
+                ):
+
+                    results = model.predict(
+                        source=image,
+                        conf=0.25,
+                        verbose=False
+                    )
+
+                result = results[0]
+
+                result_image = result.plot()
+
+                total_detections = len(
+                    result.boxes
+                )
+
+                pothole_count = total_detections
+
+                # CLASS DETECTION
+
+                if total_detections > 0:
+
+                    try:
+
+                        class_names = result.names
+
+                        pothole_indices = []
+
+                        for class_id, class_name in class_names.items():
+
+                            if "pothole" in str(
+                                class_name
+                            ).lower():
+
+                                pothole_indices.append(
+                                    class_id
+                                )
+
+                        if pothole_indices:
+
+                            pothole_count = 0
+
+                            for box_class in result.boxes.cls:
+
+                                class_id = int(
+                                    box_class.item()
+                                )
+
+                                if class_id in pothole_indices:
+
+                                    pothole_count += 1
+
+                    except Exception:
+
+                        pothole_count = total_detections
+
+                # CONFIDENCE
+
+                highest_confidence = 0.0
+
+                if total_detections > 0:
+
+                    try:
+
+                        highest_confidence = float(
+                            result.boxes.conf.max().item()
+                        )
+
+                    except Exception:
+
+                        highest_confidence = 0.0
+
+                confidence_percentage = (
+                    highest_confidence * 100
+                )
+
+                # SAVE STATISTICS
+
+                st.session_state.pothole_count = pothole_count
+
+                st.session_state.total_detections = (
+                    total_detections
+                )
+
+                st.session_state.images_checked += 1
+
+                # RESULT IMAGE
+
+                st.subheader(
+                    "🔎 Detection Result"
+                )
+
+                st.image(
+                    result_image,
+                    caption="RoadGuard-AI Detection",
+                    width=700
+                )
+
+                # RESULT
+
+                if pothole_count > 0:
+
+                    st.error(
+                        f"🚧 {pothole_count} pothole(s) detected."
+                    )
+
+                else:
+
+                    st.success(
+                        "✅ No potholes detected."
+                    )
+
+                st.divider()
+
+                # STATISTICS
+
+                st.subheader(
+                    "📊 Detection Summary"
+                )
+
+                c1, c2, c3, c4 = st.columns(4)
+
+                with c1:
+
+                    st.metric(
+                        "🚧 Potholes",
+                        pothole_count
+                    )
+
+                with c2:
+
+                    st.metric(
+                        "🎯 Detections",
+                        total_detections
+                    )
+
+                with c3:
+
+                    st.metric(
+                        "📊 Confidence",
+                        f"{confidence_percentage:.1f}%"
+                    )
+
+                with c4:
+
+                    if pothole_count == 0:
+
+                        status = "🟢 Safe"
+
+                    elif pothole_count <= 2:
+
+                        status = "🟡 Attention"
+
+                    else:
+
+                        status = "🔴 Hazard"
+
+                    st.metric(
+                        "🛡️ Status",
+                        status
+                    )
+
+                # INFORMATION
+
+                with st.expander(
+                    "🔧 Model Information"
+                ):
+
+                    st.write(
+                        f"**Model:** `{MODEL_PATH.name}`"
+                    )
+
+                    st.write(
+                        "**Confidence Threshold:** `0.25`"
+                    )
+
+                    st.write(
+                        f"**Total Detections:** `{total_detections}`"
+                    )
+
+                    st.write(
+                        f"**Potholes:** `{pothole_count}`"
+                    )
+
+
+        except Exception as error:
+
+            st.error(
+                "❌ Unable to process the image."
+            )
+
+            st.exception(error)
+
+    else:
+
+        st.info(
+            "📷 Upload a JPG, JPEG, or PNG road image."
+        )
+
+
+# ============================================================
+# ADMIN DASHBOARD
+# ============================================================
+
+elif page == "👨‍💼 Admin Dashboard":
+
+    st.title("👨‍💼 Admin Dashboard")
+
+    st.write(
+        "RoadGuard-AI system administration and monitoring."
+    )
+
+    st.divider()
+
+    # --------------------------------------------------------
+    # ADMIN OVERVIEW
+    # --------------------------------------------------------
+
+    st.subheader(
+        "📊 System Overview"
+    )
+
+    c1, c2, c3, c4 = st.columns(4)
+
+    with c1:
+
+        st.metric(
+            "👥 Users",
+            "2"
+        )
+
+    with c2:
+
+        st.metric(
+            "📷 Images Checked",
+            st.session_state.images_checked
+        )
+
+    with c3:
+
+        st.metric(
+            "🚧 Last Potholes",
+            st.session_state.pothole_count
+        )
+
+    with c4:
+
+        st.metric(
+            "🤖 Model",
+            "Online" if model else "Offline"
+        )
+
+    st.divider()
+
+    # --------------------------------------------------------
+    # MODEL STATUS
+    # --------------------------------------------------------
+
+    st.subheader(
+        "🤖 AI Model Status"
+    )
+
+    if model is not None:
+
+        st.success(
+            "🟢 YOLO model is loaded and ready."
+        )
+
+    else:
+
+        st.error(
+            "🔴 YOLO model is unavailable."
+        )
+
+    st.write(
+        "**Model file:**"
+    )
+
+    st.code(
+        str(MODEL_PATH)
+    )
+
+    st.divider()
+
+    # --------------------------------------------------------
+    # USERS
+    # --------------------------------------------------------
+
+    st.subheader(
+        "👥 User Management"
+    )
+
+    users_data = {
+        "Username": [
+            "admin",
+            "user"
+        ],
+        "Role": [
+            "Administrator",
+            "User"
+        ],
+        "Status": [
+            "🟢 Active",
+            "🟢 Active"
+        ]
+    }
+
+    st.table(
+        users_data
+    )
+
+    st.divider()
+
+    # --------------------------------------------------------
+    # SYSTEM INFORMATION
+    # --------------------------------------------------------
+
+    st.subheader(
+        "⚙️ System Information"
+    )
+
+    info1, info2 = st.columns(2)
+
+    with info1:
+
+        st.info(
+            """
+            **Application**
+
+            RoadGuard-AI
+
+            **Purpose**
+
+            AI-powered pothole detection
+
+            **Input**
+
+            JPG / JPEG / PNG
+            """
+        )
+
+    with info2:
+
+        st.info(
+            """
+            **AI Technology**
+
+            YOLO Object Detection
+
+            **Framework**
+
+            Ultralytics
+
+            **Interface**
+
+            Streamlit
+            """
+        )
+
+    st.divider()
+
+    st.success(
+        "🛡️ Administrator access is active."
+    )
+
+
+# ============================================================
+# ABOUT
+# ============================================================
+
+elif page == "ℹ️ About":
+
+    st.title(
+        "ℹ️ About RoadGuard-AI"
+    )
+
+    st.write(
+        """
+        **RoadGuard-AI** is an AI-powered road safety
+        application designed to detect potholes from
+        road images.
+        """
+    )
+
+    st.divider()
+
+    st.subheader(
+        "🤖 Technology"
+    )
+
+    st.write(
+        """
+        - YOLO object detection
+        - Computer Vision
+        - Python
+        - Streamlit
+        - Ultralytics
+        - PIL
+        """
+    )
+
+    st.subheader(
+        "🚧 How It Works"
+    )
+
+    st.write(
+        """
+        **1. Upload**
+
+        Upload a road image.
+
+        **2. Analyze**
+
+        The trained YOLO model processes the image.
+
+        **3. Detect**
+
+        Potholes are identified using bounding boxes.
+
+        **4. Report**
+
+        The application displays detection count
+        and confidence information.
+        """
+    )
+
+    st.success(
+        "🛣️ RoadGuard-AI — AI-Powered Road Safety"
+    )
+
+    st.caption(
+        "Built and developed by Vamshi"
+    )
+
+
+# ============================================================
+# FOOTER
+# ============================================================
+
+st.markdown(
+    '<div class="footer">'
+    'RoadGuard-AI • AI-Powered Road Safety<br>'
+    'Built and developed by <strong>Vamshi</strong>'
+    '</div>',
+    unsafe_allow_html=True
+)
