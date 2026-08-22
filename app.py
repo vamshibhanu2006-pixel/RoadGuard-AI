@@ -206,12 +206,19 @@ if "images_checked" not in st.session_state:
 
 if "auth_mode" not in st.session_state:
     st.session_state.auth_mode = "login"
- # ============================================================
-# LOGIN / SIGN UP PAGE
+# ============================================================
+# LOGIN / SIGN UP
 # ============================================================
 
-if "users" not in st.session_state:
-    st.session_state.users = {
+import json
+import os
+
+USERS_FILE = "users.json"
+
+
+def load_users():
+    """Load users from users.json."""
+    default_users = {
         "admin": {
             "password": "admin123",
             "role": "admin"
@@ -221,6 +228,50 @@ if "users" not in st.session_state:
             "role": "user"
         }
     }
+
+    if not os.path.exists(USERS_FILE):
+        with open(USERS_FILE, "w", encoding="utf-8") as file:
+            json.dump(default_users, file, indent=4)
+
+        return default_users
+
+    try:
+        with open(USERS_FILE, "r", encoding="utf-8") as file:
+            users = json.load(file)
+
+        # Make sure the required demo accounts always exist
+        if "admin" not in users:
+            users["admin"] = {
+                "password": "admin123",
+                "role": "admin"
+            }
+
+        if "user" not in users:
+            users["user"] = {
+                "password": "1234",
+                "role": "user"
+            }
+
+        return users
+
+    except (json.JSONDecodeError, OSError):
+        return default_users
+
+
+def save_users(users):
+    """Save users to users.json."""
+    with open(USERS_FILE, "w", encoding="utf-8") as file:
+        json.dump(users, file, indent=4)
+
+
+# Load registered users
+users = load_users()
+
+
+# ============================================================
+# LOGIN PAGE
+# ============================================================
+
 if not st.session_state.logged_in:
 
     st.markdown(
@@ -251,16 +302,16 @@ if not st.session_state.logged_in:
 
             st.info("🔐 Sign in to RoadGuard-AI")
 
-            username = st.text_input(
+            login_username = st.text_input(
                 "Username or Email",
-                placeholder="Enter username",
+                placeholder="Enter username or email",
                 key="login_username"
             )
 
-            password = st.text_input(
+            login_password = st.text_input(
                 "Password",
                 type="password",
-                placeholder="Enter password",
+                placeholder="Enter your password",
                 key="login_password"
             )
 
@@ -272,29 +323,39 @@ if not st.session_state.logged_in:
 
             if login_clicked:
 
-                username_clean = username.strip().lower()
+                username_clean = login_username.strip().lower()
 
-                # Check registered users
-                if (
-                    username_clean in st.session_state.users
-                    and
-                    st.session_state.users[username_clean]["password"]
-                    == password
-                ):
+                if not username_clean:
 
-                    st.session_state.logged_in = True
-                    st.session_state.username = username_clean
-                    st.session_state.role = (
-                        st.session_state.users[username_clean]["role"]
+                    st.error(
+                        "❌ Please enter your username or email."
                     )
 
+                elif not login_password:
+
+                    st.error(
+                        "❌ Please enter your password."
+                    )
+
+                elif (
+                    username_clean in users
+                    and
+                    users[username_clean]["password"] == login_password
+                ):
+
+                    # Successful login
+                    st.session_state.logged_in = True
+                    st.session_state.username = username_clean
+                    st.session_state.role = users[username_clean]["role"]
+
                     st.success("✅ Login successful!")
+
                     st.rerun()
 
                 else:
 
                     st.error(
-                        "❌ Invalid username or password."
+                        "❌ Invalid username/email or password."
                     )
 
         # ====================================================
@@ -306,8 +367,8 @@ if not st.session_state.logged_in:
             st.info("📝 Create your RoadGuard-AI account")
 
             new_username = st.text_input(
-                "Choose Username",
-                placeholder="Enter a username",
+                "Username or Email",
+                placeholder="Example: vamshi123 or example@gmail.com",
                 key="signup_username"
             )
 
@@ -333,13 +394,15 @@ if not st.session_state.logged_in:
 
             if signup_clicked:
 
-                new_username = new_username.strip().lower()
+                username_clean = new_username.strip().lower()
 
-                if not new_username:
+                if not username_clean:
 
-                    st.error("❌ Please enter a username.")
+                    st.error(
+                        "❌ Please enter a username or email."
+                    )
 
-                elif len(new_username) < 3:
+                elif len(username_clean) < 3:
 
                     st.error(
                         "❌ Username must contain at least 3 characters."
@@ -347,7 +410,9 @@ if not st.session_state.logged_in:
 
                 elif not new_password:
 
-                    st.error("❌ Please create a password.")
+                    st.error(
+                        "❌ Please create a password."
+                    )
 
                 elif len(new_password) < 4:
 
@@ -361,28 +426,31 @@ if not st.session_state.logged_in:
                         "❌ Passwords do not match."
                     )
 
-                elif new_username in st.session_state.users:
+                elif username_clean in users:
 
                     st.error(
-                        "❌ Username already exists. Please choose another."
+                        "❌ This username/email already exists. "
+                        "Please choose another or login."
                     )
 
                 else:
 
-                    st.session_state.users[new_username] = {
-                        "password": new_password,
-                        "role": "user"
-                    }
+                    users[username_clean] = {
+                         "password": new_password,
+                          "role": "user"
+                 }
 
-                    st.session_state.logged_in = True
-                    st.session_state.username = new_username
-                    st.session_state.role = "user"
+                save_users(users)
 
-                    st.success(
-                        "🎉 Account created successfully!"
-                    )
+                # Automatically log the new user in
+                st.session_state.logged_in = True
+                st.session_state.username = username_clean
+                st.session_state.role = "user"
 
-                    st.rerun()
+                st.success("🎉 Account created successfully!")
+
+                st.rerun()
+
 
     st.markdown(
         '<div class="footer">'
@@ -392,7 +460,7 @@ if not st.session_state.logged_in:
         unsafe_allow_html=True
     )
 
-    st.stop()
+    st.stop()   
 # ============================================================
 # SIDEBAR
 # ============================================================
