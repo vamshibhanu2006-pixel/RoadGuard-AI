@@ -2,6 +2,8 @@ import streamlit as st
 from ultralytics import YOLO
 from PIL import Image
 from pathlib import Path
+import sqlite3
+import hashlib
 
 
 # ============================================================
@@ -79,6 +81,91 @@ MODEL_PATH = (
 )
 
 
+
+# ============================================================
+# USER DATABASE
+# ============================================================
+
+DB_PATH = BASE_DIR / "roadguard_users.db"
+
+def hash_password(password):
+    return hashlib.sha256(password.encode("utf-8")).hexdigest()
+
+def init_database():
+    connection = sqlite3.connect(DB_PATH)
+    cursor = connection.cursor()
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS users (
+            username TEXT PRIMARY KEY,
+            password_hash TEXT NOT NULL
+        )
+    """)
+    connection.commit()
+    connection.close()
+
+def register_user(username, password):
+    username = username.strip().lower()
+
+    if not username or not password:
+        return False, "Username/email and password are required."
+
+    if len(password) < 4:
+        return False, "Password must contain at least 4 characters."
+
+    if username == "admin":
+        return False, "This username is reserved."
+
+    connection = sqlite3.connect(DB_PATH)
+    cursor = connection.cursor()
+
+    try:
+        cursor.execute(
+            "INSERT INTO users (username, password_hash) VALUES (?, ?)",
+            (username, hash_password(password))
+        )
+        connection.commit()
+        return True, "Account created successfully. You can now log in."
+    except sqlite3.IntegrityError:
+        return False, "An account with this username/email already exists."
+    finally:
+        connection.close()
+
+def verify_user(username, password):
+    username = username.strip().lower()
+
+    connection = sqlite3.connect(DB_PATH)
+    cursor = connection.cursor()
+    cursor.execute(
+        "SELECT password_hash FROM users WHERE username = ?",
+        (username,)
+    )
+    row = cursor.fetchone()
+    connection.close()
+
+    if row and row[0] == hash_password(password):
+        return True
+
+    return False
+
+def get_user_count():
+    connection = sqlite3.connect(DB_PATH)
+    cursor = connection.cursor()
+    cursor.execute("SELECT COUNT(*) FROM users")
+    count = cursor.fetchone()[0]
+    connection.close()
+    return count
+
+def get_registered_users():
+    connection = sqlite3.connect(DB_PATH)
+    cursor = connection.cursor()
+    cursor.execute("SELECT username FROM users ORDER BY username")
+    rows = cursor.fetchall()
+    connection.close()
+    return [row[0] for row in rows]
+
+init_database()
+
+
 # ============================================================
 # LOAD MODEL
 # ============================================================
@@ -117,11 +204,23 @@ if "total_detections" not in st.session_state:
 if "images_checked" not in st.session_state:
     st.session_state.images_checked = 0
 
-
+if "auth_mode" not in st.session_state:
+    st.session_state.auth_mode = "login"
+ # ============================================================
+# LOGIN / SIGN UP PAGE
 # ============================================================
-# LOGIN PAGE
-# ============================================================
 
+if "users" not in st.session_state:
+    st.session_state.users = {
+        "admin": {
+            "password": "admin123",
+            "role": "admin"
+        },
+        "user": {
+            "password": "1234",
+            "role": "user"
+        }
+    }
 if not st.session_state.logged_in:
 
     st.markdown(
@@ -140,49 +239,150 @@ if not st.session_state.logged_in:
 
     with center:
 
-        st.info("🔐 Sign in to RoadGuard-AI")
-
-        username = st.text_input(
-            "Username or Email",
-            placeholder="Enter username"
+        login_tab, signup_tab = st.tabs(
+            ["🔐 Login", "📝 Sign Up"]
         )
 
-        password = st.text_input(
-            "Password",
-            type="password",
-            placeholder="Enter password"
-        )
+        # ====================================================
+        # LOGIN
+        # ====================================================
 
-        login_clicked = st.button(
-            "🚀 Login",
-            use_container_width=True
-        )
+        with login_tab:
 
-        if login_clicked:
+            st.info("🔐 Sign in to RoadGuard-AI")
 
-            # ADMIN LOGIN
-            if username == "admin" and password == "admin123":
+            username = st.text_input(
+                "Username or Email",
+                placeholder="Enter username",
+                key="login_username"
+            )
 
-                st.session_state.logged_in = True
-                st.session_state.username = username
-                st.session_state.role = "admin"
+            password = st.text_input(
+                "Password",
+                type="password",
+                placeholder="Enter password",
+                key="login_password"
+            )
 
-                st.rerun()
+            login_clicked = st.button(
+                "🚀 Login",
+                use_container_width=True,
+                key="login_button"
+            )
 
-            # NORMAL USER LOGIN
-            elif username == "user" and password == "1234":
+            if login_clicked:
 
-                st.session_state.logged_in = True
-                st.session_state.username = username
-                st.session_state.role = "user"
+                username_clean = username.strip().lower()
 
-                st.rerun()
+                # Check registered users
+                if (
+                    username_clean in st.session_state.users
+                    and
+                    st.session_state.users[username_clean]["password"]
+                    == password
+                ):
 
-            else:
+                    st.session_state.logged_in = True
+                    st.session_state.username = username_clean
+                    st.session_state.role = (
+                        st.session_state.users[username_clean]["role"]
+                    )
 
-                st.error(
-                    "❌ Invalid username or password."
-                )
+                    st.success("✅ Login successful!")
+                    st.rerun()
+
+                else:
+
+                    st.error(
+                        "❌ Invalid username or password."
+                    )
+
+        # ====================================================
+        # SIGN UP
+        # ====================================================
+
+        with signup_tab:
+
+            st.info("📝 Create your RoadGuard-AI account")
+
+            new_username = st.text_input(
+                "Choose Username",
+                placeholder="Enter a username",
+                key="signup_username"
+            )
+
+            new_password = st.text_input(
+                "Create Password",
+                type="password",
+                placeholder="Enter a password",
+                key="signup_password"
+            )
+
+            confirm_password = st.text_input(
+                "Confirm Password",
+                type="password",
+                placeholder="Re-enter your password",
+                key="signup_confirm"
+            )
+
+            signup_clicked = st.button(
+                "📝 Create Account",
+                use_container_width=True,
+                key="signup_button"
+            )
+
+            if signup_clicked:
+
+                new_username = new_username.strip().lower()
+
+                if not new_username:
+
+                    st.error("❌ Please enter a username.")
+
+                elif len(new_username) < 3:
+
+                    st.error(
+                        "❌ Username must contain at least 3 characters."
+                    )
+
+                elif not new_password:
+
+                    st.error("❌ Please create a password.")
+
+                elif len(new_password) < 4:
+
+                    st.error(
+                        "❌ Password must contain at least 4 characters."
+                    )
+
+                elif new_password != confirm_password:
+
+                    st.error(
+                        "❌ Passwords do not match."
+                    )
+
+                elif new_username in st.session_state.users:
+
+                    st.error(
+                        "❌ Username already exists. Please choose another."
+                    )
+
+                else:
+
+                    st.session_state.users[new_username] = {
+                        "password": new_password,
+                        "role": "user"
+                    }
+
+                    st.session_state.logged_in = True
+                    st.session_state.username = new_username
+                    st.session_state.role = "user"
+
+                    st.success(
+                        "🎉 Account created successfully!"
+                    )
+
+                    st.rerun()
 
     st.markdown(
         '<div class="footer">'
@@ -193,8 +393,6 @@ if not st.session_state.logged_in:
     )
 
     st.stop()
-
-
 # ============================================================
 # SIDEBAR
 # ============================================================
@@ -657,7 +855,7 @@ elif page == "👨‍💼 Admin Dashboard":
 
         st.metric(
             "👥 Users",
-            "2"
+            get_user_count() + 2
         )
 
     with c2:
@@ -721,24 +919,19 @@ elif page == "👨‍💼 Admin Dashboard":
         "👥 User Management"
     )
 
+    registered_users = get_registered_users()
+
+    usernames = ["admin", "user"] + registered_users
+    roles = ["Administrator", "User"] + ["User"] * len(registered_users)
+    statuses = ["🟢 Active"] * len(usernames)
+
     users_data = {
-        "Username": [
-            "admin",
-            "user"
-        ],
-        "Role": [
-            "Administrator",
-            "User"
-        ],
-        "Status": [
-            "🟢 Active",
-            "🟢 Active"
-        ]
+        "Username": usernames,
+        "Role": roles,
+        "Status": statuses
     }
 
-    st.table(
-        users_data
-    )
+    st.table(users_data)
 
     st.divider()
 
